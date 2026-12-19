@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch } from '../api/client.js';
+import { publicFetch, staffFetch } from '../api/client.js';
+import { idbGet, idbSet } from '../offline/idb.js';
 
 const DEFAULT_SETTINGS = {
   shop_name: "Famous Haryana's Mashhoor Jalebi",
   shop_tagline: 'Crispy Outside, Juicy Inside... A Sweet Delight in Every Bite!',
   shop_address: 'NK Road, Nandyal - 518501, Near Sai Baba Mandir',
-  shop_phone: '9215211025, 9215511025',
+  shop_phone: '+91 9215211025, +91 9215511025',
+  owner_whatsapp: '+919215211025',
   shop_gst: '',
   shop_logo: '/images/logo.jpg',
   receipt_footer: 'Thank you for visiting!\nPlease visit again.',
@@ -13,6 +15,16 @@ const DEFAULT_SETTINGS = {
   gst_rate: '5',
   currency_symbol: '₹',
   timezone: 'Asia/Kolkata',
+  online_ordering_enabled: 'true',
+  delivery_enabled: 'true',
+  delivery_charge: '30',
+  free_delivery_above: '500',
+  delivery_service_areas: 'Nandyal (518501), NK Road, Near Sai Baba Mandir, Town Center',
+  cod_enabled: 'true',
+  cash_on_pickup_enabled: 'true',
+  prep_time_small_mins: '10',
+  prep_time_medium_mins: '15',
+  prep_time_large_mins: '25',
   printer_mode: 'browser',
   printer_bridge_url: 'http://localhost:9100',
   customer_printer_name: 'Thermal-80mm-Counter',
@@ -20,6 +32,10 @@ const DEFAULT_SETTINGS = {
   paper_width: '80mm',
   auto_print_both: 'true',
   default_language: 'en',
+  razorpay_configured: false,
+  razorpay_key_id: '',
+  whatsapp_configured: false,
+  sms_configured: false,
 };
 
 const SettingsContext = createContext(null);
@@ -28,31 +44,58 @@ export function SettingsProvider({ children }) {
   const [settings, setSettings] = useState(DEFAULT_SETTINGS);
   const [storage, setStorage] = useState({ mode: 'local-sqlite', persistent: true });
 
-  const reloadSettings = useCallback(async () => {
+  const reloadPublicSettings = useCallback(async () => {
     try {
-      const data = await apiFetch('/api/settings/public');
-      if (data.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
+      const data = await publicFetch('/api/public/config');
+      if (data.settings) {
+        const merged = { ...DEFAULT_SETTINGS, ...data.settings };
+        setSettings(merged);
+        await idbSet('public_settings_cache', merged);
+      }
       if (data.storage) setStorage(data.storage);
     } catch {
-      // keep defaults if offline
+      const cached = await idbGet('public_settings_cache');
+      if (cached) setSettings((prev) => ({ ...prev, ...cached }));
+    }
+  }, []);
+
+  const loadPosSettings = useCallback(async () => {
+    try {
+      const data = await staffFetch('/api/staff/settings/pos');
+      if (data.settings) {
+        setSettings((prev) => ({ ...prev, ...data.settings }));
+        await idbSet('pos_settings_cache', data.settings);
+      }
+      if (data.storage) setStorage(data.storage);
+    } catch {
+      const cached = await idbGet('pos_settings_cache');
+      if (cached) setSettings((prev) => ({ ...prev, ...cached }));
     }
   }, []);
 
   useEffect(() => {
-    reloadSettings();
-  }, [reloadSettings]);
+    reloadPublicSettings();
+  }, [reloadPublicSettings]);
 
-  const updateSettings = async (patch) => {
-    const data = await apiFetch('/api/settings', {
+  const updateOwnerSettings = async (patch) => {
+    const data = await staffFetch('/api/staff/settings', {
       method: 'PUT',
       body: JSON.stringify(patch),
     });
-    if (data.settings) setSettings((prev) => ({ ...prev, ...data.settings }));
+    await reloadPublicSettings();
     return data.settings;
   };
 
   return (
-    <SettingsContext.Provider value={{ settings, storage, reloadSettings, updateSettings }}>
+    <SettingsContext.Provider
+      value={{
+        settings,
+        storage,
+        reloadSettings: reloadPublicSettings,
+        loadPosSettings,
+        updateSettings: updateOwnerSettings,
+      }}
+    >
       {children}
     </SettingsContext.Provider>
   );

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useState } from 'react';
-import { apiFetch } from '../api/client.js';
+import { staffFetch } from '../api/client.js';
 import { useSettings } from './SettingsContext.jsx';
 import CustomerReceipt from '../components/receipts/CustomerReceipt.jsx';
 import KitchenReceipt from '../components/receipts/KitchenReceipt.jsx';
@@ -11,10 +11,10 @@ export function PrintProvider({ children }) {
   const [printJob, setPrintJob] = useState(null);
   const [toast, setToast] = useState(null);
 
-  const showNotice = useCallback((message, type = 'info') => {
-    setToast({ message, type, id: Date.now() });
+  const showNotice = useCallback((message) => {
+    setToast({ message, id: Date.now() });
     setTimeout(() => {
-      setToast((curr) => (curr ? null : null));
+      setToast(null);
     }, 4500);
   }, []);
 
@@ -28,25 +28,20 @@ export function PrintProvider({ children }) {
   const triggerPrint = useCallback(
     async (order, mode = 'both', options = {}) => {
       if (!order) return;
+      const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
       const useBridge =
-        options.forceBridge || settings?.printer_mode === 'bridge';
+        (options.forceBridge || settings?.printer_mode === 'bridge') && order.id && !order.is_offline_pending && isOnline;
 
       if (useBridge) {
         try {
-          await apiFetch(`/api/print/bridge/${order.id}`, {
+          await staffFetch(`/api/staff/print/bridge/${order.id}`, {
             method: 'POST',
             body: JSON.stringify({ slip: mode }),
           });
-          showNotice(
-            `Sent ${mode} slip to 80mm Silent Print Bridge (${order.order_number})`,
-            'success'
-          );
+          showNotice(`Sent ${mode} slip to 80mm Silent Print Bridge (${order.order_number})`);
           return { via: 'bridge' };
         } catch (err) {
-          showNotice(
-            `${err.message} Falling back to browser thermal print dialog.`,
-            'warning'
-          );
+          showNotice(`${err.message} Falling back to browser thermal print.`);
         }
       }
 
@@ -57,17 +52,14 @@ export function PrintProvider({ children }) {
   );
 
   return (
-    <PrintContext.Provider value={{ triggerPrint, browserPrint, toast, setToast }}>
+    <PrintContext.Provider value={{ triggerPrint, browserPrint, toast, showNotice }}>
       {children}
 
-      {/* Top-level thermal print portal (hidden on screen, sole output in @media print) */}
       <div id="thermal-print-root" aria-hidden="true">
         {printJob?.order && (printJob.mode === 'customer' || printJob.mode === 'both') && (
           <CustomerReceipt order={printJob.order} settings={settings} forPrint />
         )}
-        {printJob?.order && printJob.mode === 'both' && (
-          <div className="thermal-page-break" />
-        )}
+        {printJob?.order && printJob.mode === 'both' && <div className="thermal-page-break" />}
         {printJob?.order && (printJob.mode === 'kitchen' || printJob.mode === 'both') && (
           <KitchenReceipt order={printJob.order} settings={settings} forPrint />
         )}

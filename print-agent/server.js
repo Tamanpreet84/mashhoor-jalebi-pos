@@ -11,10 +11,11 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PRINT_AGENT_PORT || 9100);
 const SPOOL_DIR = path.join(__dirname, 'spool');
 
-// Optional network thermal printers (IP:PORT, e.g. 192.168.1.100:9100)
+// Supports single shared 80mm thermal printer OR dual printers (Customer first, Kitchen second)
+const SHARED_PRINTER = process.env.THERMAL_PRINTER_TARGET || '';
 const PRINTER_TARGETS = {
-  customer: process.env.CUSTOMER_PRINTER_TARGET || '',
-  kitchen: process.env.KITCHEN_PRINTER_TARGET || '',
+  customer: process.env.CUSTOMER_PRINTER_TARGET || SHARED_PRINTER,
+  kitchen: process.env.KITCHEN_PRINTER_TARGET || SHARED_PRINTER,
 };
 
 function sendTcpRaw(hostPort, buffer) {
@@ -50,6 +51,8 @@ async function dispatchJob(job) {
   const buffer = Buffer.from(job.rawBase64 || '', 'base64');
   const target =
     PRINTER_TARGETS[job.role] ||
+    PRINTER_TARGETS.customer ||
+    PRINTER_TARGETS.kitchen ||
     (job.printerName && job.printerName.includes(':') ? job.printerName : '') ||
     (job.printerName && job.printerName.startsWith('\\\\') ? job.printerName : '');
 
@@ -63,15 +66,12 @@ async function dispatchJob(job) {
     return sendTcpRaw(target, buffer);
   }
 
-  // Fallback spool mode for local testing without physical printer hardware
   if (!fs.existsSync(SPOOL_DIR)) fs.mkdirSync(SPOOL_DIR, { recursive: true });
   const stamp = Date.now();
   const binPath = path.join(SPOOL_DIR, `${stamp}-${job.orderNumber}-${job.role}.escpos.bin`);
   const txtPath = path.join(SPOOL_DIR, `${stamp}-${job.orderNumber}-${job.role}.txt`);
   fs.writeFileSync(binPath, buffer);
-  const readable = buffer
-    .toString('latin1')
-    .replace(/[\x00-\x09\x0B-\x1F\x7F]/g, '');
+  const readable = buffer.toString('latin1').replace(/[\x00-\x09\x0B-\x1F\x7F]/g, '');
   fs.writeFileSync(txtPath, readable, 'utf8');
 
   console.log(`\n[PRINT AGENT - ${job.role.toUpperCase()}] ${job.orderNumber} (${job.billNumber})`);
@@ -114,6 +114,7 @@ const server = http.createServer((req, res) => {
           res.writeHead(400, { 'Content-Type': 'application/json' });
           return res.end(JSON.stringify({ error: 'No print jobs provided.' }));
         }
+        // Print strictly in sequence: customer receipt first, kitchen receipt second
         const results = [];
         for (const job of jobs) {
           results.push(await dispatchJob(job));

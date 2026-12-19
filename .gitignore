@@ -4,6 +4,7 @@ client/dist/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/.initial-staff-credentials.txt
 .env
 .env.local
 .vercel/

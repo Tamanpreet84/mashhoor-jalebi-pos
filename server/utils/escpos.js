@@ -88,6 +88,9 @@ export function buildCustomerEscPos(order, settings, paperWidth = '80mm') {
   out.push(`${line}\n`);
   out.push(`${twoCol('Subtotal:', `Rs.${roundMoney(order.subtotal)}`, width)}\n`);
   out.push(`${twoCol('Discount:', `Rs.${roundMoney(order.discount_amount)}`, width)}\n`);
+  if (Number(order.delivery_charge) > 0) {
+    out.push(`${twoCol('Delivery:', `Rs.${roundMoney(order.delivery_charge)}`, width)}\n`);
+  }
   if (Number(order.tax_amount) > 0) {
     out.push(`${twoCol(`GST (${order.tax_rate}%):`, `Rs.${roundMoney(order.tax_amount)}`, width)}\n`);
   }

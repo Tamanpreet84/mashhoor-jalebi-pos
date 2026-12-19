@@ -8,12 +8,9 @@
     }
   },
   "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api/index.js" },
     {
-      "source": "/api/(.*)",
-      "destination": "/api/index.js"
-    },
-    {
-      "source": "/((?!api/|assets/|images/|manifest\\.webmanifest|favicon\\.ico).*)",
+      "source": "/((?!api/|assets/|images/|sw\\.js|manifest\\.webmanifest|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ]

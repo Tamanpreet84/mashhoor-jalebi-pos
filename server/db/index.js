@@ -6,8 +6,37 @@ let dbInstance = null;
 
 function resolveLocalDbPath() {
   if (process.env.DB_PATH) return path.resolve(process.env.DB_PATH);
-  if (process.env.VERCEL) return '/tmp/hkj-pos.db';
+  if (process.env.VERCEL) return '/tmp/hkj-platform.db';
   return path.resolve(process.cwd(), 'data', 'pos.db');
+}
+
+function convertPlaceholdersToPg(sql) {
+  let idx = 0;
+  let inSingleQuote = false;
+  let out = '';
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i];
+    if (ch === "'" && sql[i - 1] !== '\\') {
+      inSingleQuote = !inSingleQuote;
+      out += ch;
+    } else if (ch === '?' && !inSingleQuote) {
+      idx += 1;
+      out += `$${idx}`;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function maybeAddReturningId(pgSql) {
+  const trimmed = pgSql.trim().replace(/;+$/, '');
+  const upper = trimmed.toUpperCase();
+  if (!upper.startsWith('INSERT INTO ')) return trimmed;
+  if (upper.includes(' RETURNING ')) return trimmed;
+  // Tables without serial id column
+  if (/^INSERT\s+INTO\s+(SETTINGS|COUNTERS)\b/i.test(trimmed)) return trimmed;
+  return `${trimmed} RETURNING id`;
 }
 
 function createSqliteAdapter(dbPath) {
@@ -24,7 +53,7 @@ function createSqliteAdapter(dbPath) {
       raw.exec('PRAGMA journal_mode = WAL;');
     }
   } catch {
-    // Ignore WAL failure on read-only or special filesystems
+    // ignore
   }
 
   let txQueue = Promise.resolve();
@@ -54,6 +83,7 @@ function createSqliteAdapter(dbPath) {
   const base = makeRunner();
 
   return {
+    dialect: 'sqlite',
     mode: process.env.VERCEL ? 'vercel-ephemeral-sqlite' : 'local-sqlite',
     persistent: !process.env.VERCEL,
     dbPath,
@@ -75,7 +105,7 @@ function createSqliteAdapter(dbPath) {
         try {
           raw.exec('ROLLBACK');
         } catch {
-          // ignore rollback error
+          // ignore
         }
         throw err;
       } finally {
@@ -86,9 +116,76 @@ function createSqliteAdapter(dbPath) {
       try {
         raw.exec('PRAGMA wal_checkpoint(TRUNCATE);');
       } catch {
-        // ignore if not WAL
+        // ignore
       }
       return fs.readFileSync(dbPath);
+    },
+  };
+}
+
+async function createPostgresAdapter(connectionString) {
+  const { Pool } = await import('pg');
+  const pool = new Pool({
+    connectionString,
+    ssl:
+      connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
+        ? false
+        : { rejectUnauthorized: false },
+  });
+
+  const wrapClient = (client) => ({
+    async exec(sql) {
+      await client.query(sql);
+    },
+    async get(sql, params = []) {
+      const pgSql = convertPlaceholdersToPg(sql);
+      const res = await client.query(pgSql, params);
+      return res.rows[0] ?? null;
+    },
+    async all(sql, params = []) {
+      const pgSql = convertPlaceholdersToPg(sql);
+      const res = await client.query(pgSql, params);
+      return res.rows;
+    },
+    async run(sql, params = []) {
+      const pgSql = maybeAddReturningId(convertPlaceholdersToPg(sql));
+      const res = await client.query(pgSql, params);
+      return {
+        changes: Number(res.rowCount ?? 0),
+        lastInsertRowid: res.rows?.[0]?.id ? Number(res.rows[0].id) : 0,
+      };
+    },
+  });
+
+  const base = wrapClient(pool);
+
+  return {
+    dialect: 'postgres',
+    mode: 'managed-postgresql',
+    persistent: true,
+    dbPath: 'PostgreSQL Cloud Database',
+    raw: pool,
+    ...base,
+    async transaction(fn) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await fn(wrapClient(client));
+        await client.query('COMMIT');
+        return result;
+      } catch (err) {
+        try {
+          await client.query('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    async checkpointAndGetBuffer() {
+      return null;
     },
   };
 }
@@ -101,9 +198,7 @@ async function createTursoAdapter(url, authToken) {
     if (!row) return null;
     const obj = {};
     for (const key of Object.keys(row)) {
-      if (Number.isNaN(Number(key))) {
-        obj[key] = row[key];
-      }
+      if (Number.isNaN(Number(key))) obj[key] = row[key];
     }
     return obj;
   };
@@ -132,6 +227,7 @@ async function createTursoAdapter(url, authToken) {
   const base = wrapClient(client);
 
   return {
+    dialect: 'sqlite',
     mode: 'turso-libsql',
     persistent: true,
     dbPath: url,
@@ -181,7 +277,10 @@ async function createTursoAdapter(url, authToken) {
 export async function getDb() {
   if (dbInstance) return dbInstance;
 
-  if (process.env.TURSO_DATABASE_URL) {
+  const pgUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+  if (pgUrl) {
+    dbInstance = await createPostgresAdapter(pgUrl);
+  } else if (process.env.TURSO_DATABASE_URL) {
     dbInstance = await createTursoAdapter(
       process.env.TURSO_DATABASE_URL,
       process.env.TURSO_AUTH_TOKEN
@@ -193,11 +292,19 @@ export async function getDb() {
 }
 
 export function resetDbForTests() {
-  if (dbInstance?.raw && typeof dbInstance.raw.close === 'function') {
-    try {
-      dbInstance.raw.close();
-    } catch {
-      // ignore
+  if (dbInstance?.raw) {
+    if (typeof dbInstance.raw.close === 'function') {
+      try {
+        dbInstance.raw.close();
+      } catch {
+        // ignore
+      }
+    } else if (typeof dbInstance.raw.end === 'function') {
+      try {
+        dbInstance.raw.end();
+      } catch {
+        // ignore
+      }
     }
   }
   dbInstance = null;

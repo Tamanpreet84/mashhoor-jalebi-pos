@@ -1,7 +1,8 @@
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
-  value TEXT NOT NULL
+  value TEXT NOT NULL,
+  is_secret INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS categories (
@@ -32,6 +33,56 @@ CREATE TABLE IF NOT EXISTS menu_items (
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS customers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  full_name TEXT NOT NULL,
+  mobile TEXT NOT NULL UNIQUE,
+  whatsapp_number TEXT NOT NULL DEFAULT '',
+  email TEXT NOT NULL DEFAULT '',
+  password_hash TEXT NOT NULL,
+  is_verified INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS customer_addresses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  label TEXT NOT NULL DEFAULT 'Home',
+  address_line TEXT NOT NULL,
+  landmark TEXT NOT NULL DEFAULT '',
+  area TEXT NOT NULL DEFAULT '',
+  pincode TEXT NOT NULL DEFAULT '',
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS otp_verifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  mobile TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  otp_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  verified_at TEXT,
+  delivery_provider TEXT NOT NULL DEFAULT 'none',
+  delivery_status TEXT NOT NULL DEFAULT 'not_configured',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS staff_users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT NOT NULL UNIQUE,
+  full_name TEXT NOT NULL,
+  role TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  must_change_password INTEGER NOT NULL DEFAULT 1,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS counters (
   name TEXT PRIMARY KEY,
   value INTEGER NOT NULL DEFAULT 0
@@ -41,26 +92,43 @@ CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_number TEXT NOT NULL UNIQUE,
   bill_number TEXT NOT NULL UNIQUE,
+  offline_ref TEXT,
+  order_source TEXT NOT NULL DEFAULT 'counter',
+  customer_id INTEGER REFERENCES customers(id) ON DELETE SET NULL,
   order_date TEXT NOT NULL,
   display_date TEXT NOT NULL,
   display_time TEXT NOT NULL,
   customer_name TEXT NOT NULL DEFAULT '',
   customer_phone TEXT NOT NULL DEFAULT '',
+  whatsapp_number TEXT NOT NULL DEFAULT '',
+  delivery_address TEXT NOT NULL DEFAULT '',
+  landmark TEXT NOT NULL DEFAULT '',
   order_type TEXT NOT NULL DEFAULT 'Takeaway',
   payment_method TEXT NOT NULL DEFAULT 'Cash',
   payment_status TEXT NOT NULL DEFAULT 'Paid',
-  kitchen_status TEXT NOT NULL DEFAULT 'New Order',
+  payment_gateway TEXT NOT NULL DEFAULT '',
+  razorpay_order_id TEXT NOT NULL DEFAULT '',
+  razorpay_payment_id TEXT NOT NULL DEFAULT '',
+  razorpay_signature TEXT NOT NULL DEFAULT '',
+  refund_id TEXT NOT NULL DEFAULT '',
+  refund_status TEXT NOT NULL DEFAULT '',
+  order_status TEXT NOT NULL DEFAULT 'Order Received',
+  prep_time_minutes INTEGER NOT NULL DEFAULT 15,
+  estimated_ready_at TEXT,
   subtotal REAL NOT NULL,
   discount_type TEXT NOT NULL DEFAULT 'flat',
   discount_value REAL NOT NULL DEFAULT 0,
   discount_amount REAL NOT NULL DEFAULT 0,
+  delivery_charge REAL NOT NULL DEFAULT 0,
   tax_rate REAL NOT NULL DEFAULT 0,
   tax_amount REAL NOT NULL DEFAULT 0,
   grand_total REAL NOT NULL,
   notes TEXT NOT NULL DEFAULT '',
+  rejection_reason TEXT NOT NULL DEFAULT '',
   cancel_reason TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL DEFAULT 'cashier',
+  created_by TEXT NOT NULL DEFAULT 'counter',
   client_request_id TEXT,
+  synced_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   cancelled_at TEXT
@@ -77,22 +145,42 @@ CREATE TABLE IF NOT EXISTS order_items (
   is_custom INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE TABLE IF NOT EXISTS users (
+CREATE TABLE IF NOT EXISTS notifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  username TEXT NOT NULL UNIQUE,
-  full_name TEXT NOT NULL,
-  role TEXT NOT NULL,
-  password_hash TEXT NOT NULL,
-  is_default_pw INTEGER NOT NULL DEFAULT 1,
-  is_active INTEGER NOT NULL DEFAULT 1,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  recipient_type TEXT NOT NULL,
+  recipient_phone TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  unique_key TEXT NOT NULL UNIQUE,
+  status TEXT NOT NULL DEFAULT 'not_configured',
+  provider_message_id TEXT NOT NULL DEFAULT '',
+  error_message TEXT NOT NULL DEFAULT '',
+  message_body TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_type TEXT NOT NULL,
+  actor_username TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL DEFAULT '',
+  target_id TEXT NOT NULL DEFAULT '',
+  details TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_orders_date ON orders(order_date);
-CREATE INDEX IF NOT EXISTS idx_orders_kitchen_status ON orders(kitchen_status);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(order_status);
+CREATE INDEX IF NOT EXISTS idx_orders_customer ON orders(customer_id);
+CREATE INDEX IF NOT EXISTS idx_orders_source ON orders(order_source);
 CREATE INDEX IF NOT EXISTS idx_orders_payment_method ON orders(payment_method);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_req_id ON orders(client_request_id) WHERE client_request_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_order_items_order_id ON order_items(order_id);
 CREATE INDEX IF NOT EXISTS idx_menu_items_category ON menu_items(category_id);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_req_id ON orders(client_request_id) WHERE client_request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_customers_mobile ON customers(mobile);
+CREATE INDEX IF NOT EXISTS idx_otp_mobile ON otp_verifications(mobile, purpose);
+CREATE INDEX IF NOT EXISTS idx_notifications_order ON notifications(order_id);
 `;

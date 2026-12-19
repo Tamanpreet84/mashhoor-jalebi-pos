@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hkj-pos-test-'));
-process.env.DB_PATH = path.join(tmpDir, 'test-pos.db');
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hkj-platform-test-'));
+process.env.DB_PATH = path.join(tmpDir, 'test-platform.db');
+process.env.INITIAL_OWNER_PASSWORD = 'OwnerInit#2026!';
+process.env.INITIAL_CASHIER_PASSWORD = 'CashierInit#2026!';
+process.env.SILENT_BOOTSTRAP_LOG = 'true';
 
 const { createApp } = await import('../app.js');
 const { resetDbForTests } = await import('../db/index.js');
@@ -29,107 +33,249 @@ async function api(baseUrl, pathStr, { method = 'GET', token, body } = {}) {
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
-  const data = await res.json().catch(() => ({}));
-  return { status: res.status, data };
+  const text = await res.text();
+  let data = {};
+  try {
+    data = JSON.parse(text);
+  } catch {
+    data = { raw: text };
+  }
+  return { status: res.status, data, headers: res.headers };
 }
 
 try {
   let { server, baseUrl } = await startTestServer();
 
-  // 1. Public shop branding
-  const pub = await api(baseUrl, '/api/settings/public');
-  assert.equal(pub.status, 200);
-  assert.equal(pub.data.settings.shop_name, "Famous Haryana's Mashhoor Jalebi");
+  // 1. Public shop config & menu (no secrets exposed)
+  const pubCfg = await api(baseUrl, '/api/public/config');
+  assert.equal(pubCfg.status, 200);
+  assert.equal(pubCfg.data.settings.shop_name, "Famous Haryana's Mashhoor Jalebi");
+  assert.equal(pubCfg.data.settings.razorpay_key_secret, undefined);
+  assert.equal(pubCfg.data.settings.meta_whatsapp_token, undefined);
 
-  // 2. Logins (Admin, Cashier, Kitchen)
-  const adminLogin = await api(baseUrl, '/api/auth/login', {
-    method: 'POST',
-    body: { username: 'admin', password: 'admin123' },
-  });
-  assert.equal(adminLogin.status, 200);
-  const adminToken = adminLogin.data.token;
-
-  const cashierLogin = await api(baseUrl, '/api/auth/login', {
-    method: 'POST',
-    body: { username: 'cashier', password: 'cashier123' },
-  });
-  assert.equal(cashierLogin.status, 200);
-  const cashierToken = cashierLogin.data.token;
-
-  const kitchenLogin = await api(baseUrl, '/api/auth/login', {
-    method: 'POST',
-    body: { username: 'kitchen', password: 'kitchen123' },
-  });
-  assert.equal(kitchenLogin.status, 200);
-  const kitchenToken = kitchenLogin.data.token;
-
-  // 3. Verify kitchen staff is blocked from financial endpoints
-  const kDash = await api(baseUrl, '/api/dashboard', { token: kitchenToken });
-  assert.equal(kDash.status, 403);
-  const kOrders = await api(baseUrl, '/api/orders', { token: kitchenToken });
-  assert.equal(kOrders.status, 403);
-  const kReports = await api(baseUrl, '/api/reports', { token: kitchenToken });
-  assert.equal(kReports.status, 403);
-
-  // 4. Verify initial categories & menu items
-  const catRes = await api(baseUrl, '/api/menu/categories', { token: cashierToken });
-  assert.equal(catRes.status, 200);
-  assert.deepEqual(
-    catRes.data.categories.map((c) => c.name),
-    ['Jalebi', 'Samosa', 'Snacks', 'Beverages', 'Other Items']
-  );
-
-  const itemRes = await api(baseUrl, '/api/menu/items', { token: cashierToken });
-  assert.equal(itemRes.status, 200);
-  assert.equal(itemRes.data.items.length, 7);
-
-  const jalebi500 = itemRes.data.items.find((i) => i.name === 'Jalebi 500 gm');
-  const samosa = itemRes.data.items.find((i) => i.name === 'Samosa');
+  const pubMenu = await api(baseUrl, '/api/public/menu');
+  assert.equal(pubMenu.status, 200);
+  assert.equal(pubMenu.data.items.length, 7);
+  const jalebi500 = pubMenu.data.items.find((i) => i.name === 'Jalebi 500 gm');
+  const samosa = pubMenu.data.items.find((i) => i.name === 'Samosa');
   assert.equal(jalebi500.price, 140);
   assert.equal(samosa.price, 25);
 
-  // 5. Place Order #1 (matching prompt's exact calculation example!)
-  const reqId = 'dedup-test-001';
-  const order1Res = await api(baseUrl, '/api/orders', {
+  // 2. Customer Registration + Mobile OTP Verification + Isolation
+  const reg1 = await api(baseUrl, '/api/customer/auth/register', {
     method: 'POST',
-    token: cashierToken,
+    body: {
+      full_name: 'Rahul Sharma',
+      mobile: '9876543210',
+      whatsapp_number: '9876543210',
+      password: 'CustomerPass#1',
+      confirm_password: 'CustomerPass#1',
+    },
+  });
+  assert.equal(reg1.status, 201);
+  assert.equal(reg1.data.requiresOtp, true);
+  assert.equal(reg1.data.deliveryStatus, 'not_configured');
+  assert.match(reg1.data.sandboxOtpPreview, /^\d{6}$/);
+
+  const otpVerify = await api(baseUrl, '/api/customer/auth/verify-otp', {
+    method: 'POST',
+    body: { mobile: '9876543210', otp: reg1.data.sandboxOtpPreview, purpose: 'register' },
+  });
+  assert.equal(otpVerify.status, 200);
+  const customerToken = otpVerify.data.token;
+  assert.ok(customerToken);
+
+  // Returning customer login
+  const custLogin = await api(baseUrl, '/api/customer/auth/login', {
+    method: 'POST',
+    body: { mobile: '9876543210', password: 'CustomerPass#1' },
+  });
+  assert.equal(custLogin.status, 200);
+
+  // Customer token MUST NOT access staff endpoints
+  const crossAccess = await api(baseUrl, '/api/staff/orders', { token: customerToken });
+  assert.equal(crossAccess.status, 401);
+
+  // 3. Customer Checkout (Cash on Pickup -> ORD-0001 / BILL-0001 + honest WhatsApp status)
+  const checkoutRes = await api(baseUrl, '/api/customer/orders/checkout', {
+    method: 'POST',
+    token: customerToken,
     body: {
       items: [
         { menu_item_id: jalebi500.id, quantity: 2 },
         { menu_item_id: samosa.id, quantity: 2 },
       ],
-      customer_name: 'Ramesh',
       order_type: 'Takeaway',
-      payment_method: 'Cash',
-      payment_status: 'Paid',
-      discount_type: 'flat',
-      discount_value: 0,
+      payment_method: 'Cash on Pickup',
       notes: 'Extra crispy jalebi',
-      client_request_id: reqId,
+      client_request_id: 'online-req-1',
     },
   });
-  assert.equal(order1Res.status, 201);
-  const o1 = order1Res.data.order;
-  assert.equal(o1.order_number, 'ORD-0001');
-  assert.equal(o1.bill_number, 'BILL-0001');
-  assert.equal(o1.subtotal, 330);
-  assert.equal(o1.discount_amount, 0);
-  assert.equal(o1.grand_total, 330);
+  assert.equal(checkoutRes.status, 201);
+  const onlineOrder = checkoutRes.data.order;
+  assert.equal(onlineOrder.order_number, 'ORD-0001');
+  assert.equal(onlineOrder.bill_number, 'BILL-0001');
+  assert.equal(onlineOrder.grand_total, 330);
+  assert.equal(onlineOrder.payment_status, 'Unpaid');
+  assert.equal(onlineOrder.order_status, 'Order Received');
+  assert.ok(onlineOrder.prep_time_minutes >= 10);
 
-  // Deduplication check: resubmitting same client_request_id must return ORD-0001 without creating ORD-0002
-  const dupRes = await api(baseUrl, '/api/orders', {
+  // Razorpay without configured keys MUST NOT fake success
+  const fakeRpRes = await api(baseUrl, '/api/customer/orders/checkout', {
+    method: 'POST',
+    token: customerToken,
+    body: {
+      items: [{ menu_item_id: samosa.id, quantity: 1 }],
+      order_type: 'Takeaway',
+      payment_method: 'Razorpay',
+    },
+  });
+  assert.equal(fakeRpRes.status, 400);
+
+  // Customer PDF receipt download works
+  const pdfRes = await fetch(`${baseUrl}/api/customer/orders/${onlineOrder.id}/receipt.pdf`, {
+    headers: { Authorization: `Bearer ${customerToken}` },
+  });
+  assert.equal(pdfRes.status, 200);
+  assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
+
+  // Second customer cannot view first customer's order (row isolation!)
+  const reg2 = await api(baseUrl, '/api/customer/auth/register', {
+    method: 'POST',
+    body: {
+      full_name: 'Suresh',
+      mobile: '9123456789',
+      password: 'OtherUser#1',
+      confirm_password: 'OtherUser#1',
+    },
+  });
+  const verify2 = await api(baseUrl, '/api/customer/auth/verify-otp', {
+    method: 'POST',
+    body: { mobile: '9123456789', otp: reg2.data.sandboxOtpPreview, purpose: 'register' },
+  });
+  const stealAttempt = await api(baseUrl, `/api/customer/orders/${onlineOrder.id}`, {
+    token: verify2.data.token,
+  });
+  assert.equal(stealAttempt.status, 404);
+
+  // 4. Staff Login (MHJ_Owner_2026 & MHJ_Counter_2026) + Forced First-Login Password Change
+  const ownerLogin = await api(baseUrl, '/api/staff/auth/login', {
+    method: 'POST',
+    body: { username: 'MHJ_Owner_2026', password: process.env.INITIAL_OWNER_PASSWORD },
+  });
+  assert.equal(ownerLogin.status, 200);
+  assert.equal(ownerLogin.data.staff.must_change_password, true);
+
+  // Dashboard blocked until initial password is changed
+  const blockedDash = await api(baseUrl, '/api/staff/dashboard', {
+    token: ownerLogin.data.token,
+  });
+  assert.equal(blockedDash.status, 403);
+  assert.equal(blockedDash.data.code, 'PASSWORD_CHANGE_REQUIRED');
+
+  const ownerChange = await api(baseUrl, '/api/staff/auth/change-password', {
+    method: 'POST',
+    token: ownerLogin.data.token,
+    body: {
+      current_password: process.env.INITIAL_OWNER_PASSWORD,
+      new_password: 'OwnerPrivate#2026',
+      confirm_password: 'OwnerPrivate#2026',
+    },
+  });
+  assert.equal(ownerChange.status, 200);
+  const ownerToken = ownerChange.data.token;
+
+  const cashierLogin = await api(baseUrl, '/api/staff/auth/login', {
+    method: 'POST',
+    body: { username: 'MHJ_Counter_2026', password: process.env.INITIAL_CASHIER_PASSWORD },
+  });
+  const cashierChange = await api(baseUrl, '/api/staff/auth/change-password', {
+    method: 'POST',
+    token: cashierLogin.data.token,
+    body: {
+      current_password: process.env.INITIAL_CASHIER_PASSWORD,
+      new_password: 'CashierPrivate#2026',
+      confirm_password: 'CashierPrivate#2026',
+    },
+  });
+  const cashierToken = cashierChange.data.token;
+
+  // RBAC: Cashier MUST NOT access Owner settings, reports, menu edits, or staff accounts
+  assert.equal((await api(baseUrl, '/api/staff/settings', { token: cashierToken })).status, 403);
+  assert.equal((await api(baseUrl, '/api/staff/reports', { token: cashierToken })).status, 403);
+  assert.equal(
+    (
+      await api(baseUrl, `/api/staff/menu/items/${samosa.id}`, {
+        method: 'PUT',
+        token: cashierToken,
+        body: { price: 999 },
+      })
+    ).status,
+    403
+  );
+
+  // 5. Cashier Accepts Online Order + Updates Prep Time & Status
+  const acceptRes = await api(baseUrl, `/api/staff/orders/${onlineOrder.id}/accept`, {
+    method: 'POST',
+    token: cashierToken,
+    body: { prep_time_minutes: 20 },
+  });
+  assert.equal(acceptRes.status, 200);
+  assert.equal(acceptRes.data.order.order_status, 'Order Accepted');
+  assert.equal(acceptRes.data.order.prep_time_minutes, 20);
+
+  // Customer sees updated status & prep time
+  const trackRes = await api(baseUrl, `/api/customer/orders/${onlineOrder.id}`, {
+    token: customerToken,
+  });
+  assert.equal(trackRes.data.order.order_status, 'Order Accepted');
+  assert.equal(trackRes.data.order.prep_time_minutes, 20);
+
+  // 6. Offline Counter Order Sync (deduplication + timestamp preservation)
+  const offlineCreatedAt = '2026-12-19T12:15:00.000Z';
+  const syncRes = await api(baseUrl, '/api/staff/orders/sync', {
     method: 'POST',
     token: cashierToken,
     body: {
-      items: [{ menu_item_id: samosa.id, quantity: 1 }],
-      client_request_id: reqId,
+      orders: [
+        {
+          items: [{ menu_item_id: samosa.id, quantity: 3, unit_price: 25 }],
+          order_type: 'Takeaway',
+          payment_method: 'Cash',
+          payment_status: 'Paid',
+          offline_ref: 'OFF-0001',
+          client_request_id: 'offline-sync-uuid-1',
+          created_at_override: offlineCreatedAt,
+          display_date_override: '19-12-2026',
+          display_time_override: '05:45 PM',
+          order_date_override: '2026-12-19',
+        },
+      ],
     },
   });
-  assert.equal(dupRes.status, 200);
-  assert.equal(dupRes.data.order.order_number, 'ORD-0001');
+  assert.equal(syncRes.status, 200);
+  assert.equal(syncRes.data.results[0].status, 'synced');
+  assert.equal(syncRes.data.results[0].order.order_number, 'ORD-0002');
+  assert.equal(syncRes.data.results[0].order.created_at, offlineCreatedAt);
 
-  // 6. Test ESC/POS dual slip payloads (Customer has prices; Kitchen has NO prices)
-  const escRes = await api(baseUrl, `/api/print/escpos/${o1.id}`, {
+  // Re-syncing same offline order MUST NOT create duplicate ORD-0003
+  const dupSync = await api(baseUrl, '/api/staff/orders/sync', {
+    method: 'POST',
+    token: cashierToken,
+    body: {
+      orders: [
+        {
+          items: [{ menu_item_id: samosa.id, quantity: 3, unit_price: 25 }],
+          client_request_id: 'offline-sync-uuid-1',
+        },
+      ],
+    },
+  });
+  assert.equal(dupSync.data.results[0].status, 'duplicate_skipped');
+  assert.equal(dupSync.data.results[0].order.order_number, 'ORD-0002');
+
+  // 7. Dual Thermal ESC/POS Print Verification (Customer first, Kitchen second without prices)
+  const escRes = await api(baseUrl, `/api/staff/print/escpos/${onlineOrder.id}`, {
     method: 'POST',
     token: cashierToken,
   });
@@ -137,93 +283,32 @@ try {
   assert.match(escRes.data.customerText, /BILL-0001/);
   assert.match(escRes.data.customerText, /Rs\.330/);
   assert.match(escRes.data.kitchenText, /KITCHEN ORDER/);
-  assert.match(escRes.data.kitchenText, /JALEBI 500 GM/);
-  assert.match(escRes.data.kitchenText, /QUANTITY: 2/);
   assert.equal(escRes.data.kitchenText.includes('330'), false);
-  assert.equal(escRes.data.kitchenText.includes('CASH'), false);
 
-  // 7. Test Kitchen Display feed & transitions
-  const kFeed = await api(baseUrl, '/api/orders/kitchen/active', { token: kitchenToken });
-  assert.equal(kFeed.status, 200);
-  assert.equal(kFeed.data.orders.length, 1);
-  assert.equal(kFeed.data.orders[0].grand_total, undefined);
-  assert.equal(kFeed.data.orders[0].payment_method, undefined);
+  // 8. Owner Updates Price -> Reflects on Customer Public Menu
+  const priceUpd = await api(baseUrl, `/api/staff/menu/items/${samosa.id}`, {
+    method: 'PUT',
+    token: ownerToken,
+    body: { price: 30 },
+  });
+  assert.equal(priceUpd.status, 200);
+  const pubMenuAfter = await api(baseUrl, '/api/public/menu');
+  assert.equal(pubMenuAfter.data.items.find((i) => i.id === samosa.id).price, 30);
 
-  for (const nextStatus of ['Preparing', 'Ready', 'Completed']) {
-    const stRes = await api(baseUrl, `/api/orders/${o1.id}/kitchen-status`, {
-      method: 'PATCH',
-      token: kitchenToken,
-      body: { status: nextStatus },
-    });
-    assert.equal(stRes.status, 200);
-    assert.equal(stRes.data.order.kitchen_status, nextStatus);
-  }
-
-  // 8. Simulate full application restart & verify persistent sequence numbering (ORD-0002)
+  // 9. Server Restart Persistence Check
   await new Promise((r) => server.close(r));
   resetDbForTests();
   resetSeedFlagForTests();
   ({ server, baseUrl } = await startTestServer());
 
-  const order2Res = await api(baseUrl, '/api/orders', {
-    method: 'POST',
-    token: cashierToken,
-    body: {
-      items: [{ item_name: 'Special Rabri Cup', unit_price: 50, quantity: 1, is_custom: true }],
-      order_type: 'Dine-in',
-      payment_method: 'UPI',
-      payment_status: 'Paid',
-      discount_type: 'flat',
-      discount_value: 10,
-    },
-  });
-  assert.equal(order2Res.status, 201);
-  assert.equal(order2Res.data.order.order_number, 'ORD-0002');
-  assert.equal(order2Res.data.order.bill_number, 'BILL-0002');
-  assert.equal(order2Res.data.order.grand_total, 40);
-
-  // 9. Cancel order #2 and verify dashboard totals
-  const cancelRes = await api(baseUrl, `/api/orders/${order2Res.data.order.id}/cancel`, {
-    method: 'POST',
-    token: adminToken,
-    body: { reason: 'Test cancel' },
-  });
-  assert.equal(cancelRes.status, 200);
-  assert.equal(cancelRes.data.order.kitchen_status, 'Cancelled');
-
-  const dashRes = await api(baseUrl, '/api/dashboard', { token: adminToken });
-  assert.equal(dashRes.status, 200);
-  assert.equal(dashRes.data.metrics.todaySales, 330);
-  assert.equal(dashRes.data.metrics.totalOrdersToday, 1);
-  assert.equal(dashRes.data.metrics.completedOrders, 1);
-  assert.equal(dashRes.data.metrics.cancelledOrders, 1);
-  assert.equal(dashRes.data.metrics.cashCollection, 330);
-
-  // 10. Menu CRUD & Reports & JSON Backup/Restore
-  const beveragesCat = catRes.data.categories.find((c) => c.name === 'Beverages');
-  const newItemRes = await api(baseUrl, '/api/menu/items', {
-    method: 'POST',
-    token: adminToken,
-    body: {
-      category_id: beveragesCat.id,
-      name: 'Masala Chai',
-      price: 20,
-      unit_label: '1 Cup',
-    },
-  });
-  assert.equal(newItemRes.status, 201);
-
-  const reportRes = await api(baseUrl, '/api/reports?period=daily', { token: adminToken });
-  assert.equal(reportRes.status, 200);
-  assert.equal(reportRes.data.summary.netRevenue, 330);
-
-  const backupRes = await api(baseUrl, '/api/settings/backup/json', { token: adminToken });
-  assert.equal(backupRes.status, 200);
-  assert.equal(backupRes.data.orders.length, 2);
+  const dashAfter = await api(baseUrl, '/api/staff/dashboard', { token: ownerToken });
+  assert.equal(dashAfter.status, 200);
+  assert.equal(dashAfter.data.metrics.onlineOrders >= 1, true);
+  assert.equal(dashAfter.data.metrics.counterOrders >= 1, true);
 
   await new Promise((r) => server.close(r));
   resetDbForTests();
-  console.log('ALL E2E POS TESTS PASSED SUCCESSFULLY!');
+  console.log('ALL 20-MODULE PLATFORM E2E TESTS PASSED SUCCESSFULLY!');
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

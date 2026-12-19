@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Famous Haryana's Mashhoor Jalebi - Full-Stack Restaurant POS, Billing, KDS & Dual 80mm Receipt System",
+  "description": "Famous Haryana's Mashhoor Jalebi - Complete Online Food Ordering, Restaurant POS, Offline Billing & Dual 80mm Receipt Platform",
   "engines": {
     "node": "24.x"
   },
@@ -15,12 +15,18 @@
     "build": "npm --prefix client install && npm --prefix client run build",
     "start": "node server/index.js",
     "print-agent": "node print-agent/server.js",
+    "reset-staff-setup": "node server/scripts/reset-staff-setup.js",
     "test": "node server/tests/e2e.test.js"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",
     "cors": "^2.8.5",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.1.0",
+    "pdfkit": "^0.16.0",
+    "pg": "^8.14.1",
+    "socket.io": "^4.8.1"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

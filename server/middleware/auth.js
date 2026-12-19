@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 const AUTH_SECRET =
   process.env.AUTH_SECRET ||
   process.env.SESSION_SECRET ||
-  'mashhoor-jalebi-pos-local-secret-change-in-prod-2026';
+  crypto.createHash('sha256').update(`${process.cwd()}:mashhoor-jalebi-2026`).digest('hex');
 
 export function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   const derived = crypto.scryptSync(String(password), salt, 64).toString('hex');
@@ -17,6 +17,10 @@ export function verifyPassword(password, storedHash) {
   const derivedBuf = crypto.scryptSync(String(password), salt, 64);
   if (keyBuf.length !== derivedBuf.length) return false;
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
+}
+
+export function hashOtp(otp) {
+  return crypto.createHmac('sha256', AUTH_SECRET).update(String(otp)).digest('hex');
 }
 
 export function signToken(payload, expiresInSeconds = 60 * 60 * 24 * 7) {
@@ -57,20 +61,20 @@ export function verifyToken(token) {
   }
 }
 
-export function extractToken(req) {
+export function extractToken(req, cookieName) {
   const auth = req.headers.authorization;
   if (auth && auth.startsWith('Bearer ')) {
     return auth.slice(7).trim();
   }
   const cookieHeader = req.headers.cookie;
-  if (cookieHeader) {
+  if (cookieHeader && cookieName) {
     const cookies = cookieHeader.split(';');
     for (const part of cookies) {
       const idx = part.indexOf('=');
       if (idx > -1) {
         const k = part.slice(0, idx).trim();
         const v = part.slice(idx + 1).trim();
-        if (k === 'pos_token') {
+        if (k === cookieName) {
           return decodeURIComponent(v);
         }
       }
@@ -79,26 +83,46 @@ export function extractToken(req) {
   return null;
 }
 
-export function requireAuth(req, res, next) {
-  const token = extractToken(req);
+export function requireStaffAuth(req, res, next) {
+  const token = extractToken(req, 'staff_token');
   const payload = verifyToken(token);
-  if (!payload) {
-    return res.status(401).json({ error: 'Authentication required. Please log in.' });
+  if (!payload || payload.scope !== 'staff') {
+    return res.status(401).json({ error: 'Staff authentication required.' });
   }
-  req.user = payload;
+  req.staff = payload;
   return next();
 }
 
-export function requireRole(...roles) {
+export function requirePasswordChanged(req, res, next) {
+  if (req.staff?.must_change_password) {
+    return res.status(403).json({
+      code: 'PASSWORD_CHANGE_REQUIRED',
+      error: 'You must change your initial password before accessing staff tools.',
+    });
+  }
+  return next();
+}
+
+export function requireStaffRole(...roles) {
   return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({ error: 'Authentication required.' });
+    if (!req.staff || req.staff.scope !== 'staff') {
+      return res.status(401).json({ error: 'Staff authentication required.' });
     }
-    if (!roles.includes(req.user.role)) {
+    if (!roles.includes(req.staff.role)) {
       return res.status(403).json({
-        error: 'Access denied. You do not have permission for this action.',
+        error: 'Access denied. Insufficient permissions for this action.',
       });
     }
     return next();
   };
+}
+
+export function requireCustomerAuth(req, res, next) {
+  const token = extractToken(req, 'customer_token');
+  const payload = verifyToken(token);
+  if (!payload || payload.scope !== 'customer') {
+    return res.status(401).json({ error: 'Please sign in to your customer account.' });
+  }
+  req.customer = payload;
+  return next();
 }

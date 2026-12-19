@@ -1,75 +1,53 @@
-# Famous Haryana's Mashhoor Jalebi — Restaurant POS, Billing & KDS
+# Famous Haryana's Mashhoor Jalebi — Online Food Ordering, POS & Offline Billing Platform
 
-A full-stack, production-ready Restaurant POS, Billing, Kitchen Display System (KDS), and Dual 80mm Thermal Receipt Printing application built for **Famous Haryana's Mashhoor Jalebi**.
+A full-stack, production-ready **Online Food Ordering Website + In-Shop Counter POS + Offline-First Hybrid Billing + Dual 80mm Thermal Receipt + WhatsApp/Razorpay Platform** for **Famous Haryana's Mashhoor Jalebi** (`NK Road, Nandyal - 518501, Near Sai Baba Mandir`).
 
-## Features
+## Architecture Overview
 
-- **Brand Identity & Editable Settings**: Deep maroon, golden yellow, cream, and warm brown branding inspired by the shop poster, with editable shop name, address, phone numbers, GSTIN, logo upload, and receipt footer.
-- **4-Language Top Bar**: Instant switching between **English**, **ਪੰਜਾਬੀ (Punjabi)**, **తెలుగు (Telugu)**, and **हिन्दी (Hindi)**.
-- **Responsive Across All Devices**: Desktop, laptop, tablet, iPad, Android smartphones, and iOS Safari (`100dvh`, safe-area padding, touch-friendly targets, mobile cart drawer, installable PWA manifest).
-- **Fast POS Billing**: Category tabs (`Jalebi`, `Samosa`, `Snacks`, `Beverages`, `Other Items`), search, quick-add cards, cart qty +/-, flat/% discount, custom items, order notes, Takeaway/Dine-in, Cash/UPI/Card, Paid/Unpaid, and duplicate-order protection.
-- **Atomic Sequential Numbers**: Persistent `ORD-0001` & `BILL-0001` counters stored in SQLite—never duplicated across restarts.
-- **Dual 80mm Thermal Receipts**:
-  - **Customer Receipt**: Shop details, bill/order no, date/time, itemized prices, subtotal, discount, optional GST, total, payment method/status, footer.
-  - **Kitchen Receipt**: Large uppercase item names, bold quantities, order no, date/time, special instructions, and **zero pricing/payment details**.
-  - Supports **Print Customer**, **Print Kitchen**, **Print Both** (separate page break), **Reprint from History**, plus an optional local **80mm Silent Print Agent** (`print-agent/server.js`) for direct ESC/POS printing without dialogs.
-- **Real-Time Kitchen Display System (KDS)**: Auto-refreshing preparation board (`New Order` → `Preparing` → `Ready` → `Completed`) with sound chime toggle and financial data hidden.
-- **All Orders & Menu Management**: Search/filter history, cancel with confirmation, add/edit/delete/toggle products, upload photos, manage stock & categories.
-- **Sales Reports**: Daily, weekly, monthly, and custom date range analytics with **Excel (`.xlsx`)** and **PDF (`.pdf`)** export.
-- **Role-Based Authentication & DB Backup**: Admin, Cashier, and Kitchen Staff accounts, password changes, JSON backup/restore, and local SQLite `.db` download.
+1. **Public Customer Website (`/`, `/menu`, `/about`, `/contact`, `/cart`, `/checkout`, `/account`, `/track`)**:
+   - Traditional deep maroon, golden yellow, cream, and warm brown branding with **English**, **ਪੰਜਾਬੀ**, **తెలుగు**, and **हिन्दी** top bar switcher.
+   - Separate Customer Registration (Full Name, Mobile, WhatsApp, Email, Password) with **OTP Mobile Verification** & **OTP Password Recovery**.
+   - Persistent `localStorage` Shopping Cart, Saved Delivery Addresses, Special Kitchen Instructions, Takeaway / Home Delivery / Dine-in checkout, and **Razorpay Cryptographic Signature Verification** (no fake payments).
+   - Real-time Order Confirmation (`ORD-0001`, `BILL-0001`), Estimated Preparation Time, Live Order Tracking, PDF Bill Download, and WhatsApp Bill Sharing.
+   - Zero staff login buttons or internal staff URLs appear anywhere on the public customer website.
 
-## Default Login Credentials
+2. **Private Staff Portal (`/staff-login` & `/staff/*`)**:
+   - Hidden route for **Owner (`MHJ_Owner_2026`)** and **Cashier (`MHJ_Counter_2026`)** only (no Kitchen Staff login account).
+   - **No hardcoded passwords**: Initial passwords come from `INITIAL_OWNER_PASSWORD` / `INITIAL_CASHIER_PASSWORD` env vars or are cryptographically generated locally in `data/.initial-staff-credentials.txt` (gitignored) with **mandatory password change on first login**.
+   - **Owner Dashboard**: Real-time revenue, total/online/counter orders, pending/preparing/completed counts, Cash/UPI breakdown, popular items, recent orders.
+   - **Offline + Online Hybrid Counter POS**: Service Worker (`client/public/sw.js`) + IndexedDB (`client/src/offline/idb.js`) keeps counter billing, receipt previews, PDF downloads, and printing working during internet outages. Shows live `ONLINE`, `OFFLINE`, `SYNCING`, and `SYNC COMPLETED` states and automatically deduplicates & preserves original timestamps when syncing.
+   - **Dual 80mm Thermal Receipts**: Prints Customer Receipt first and Kitchen Receipt second (with zero prices on kitchen slip), supports PDF download, browser print, and local 80mm USB/LAN silent print agent (`print-agent/server.js`).
 
-| Role | Username | Password |
-| :--- | :--- | :--- |
-| Admin | `admin` | `admin123` |
-| Cashier | `cashier` | `cashier123` |
-| Kitchen Staff | `kitchen` | `kitchen123` |
+3. **Integrations & Security**:
+   - **Database**: PostgreSQL (`DATABASE_URL` / `POSTGRES_URL`) with Row Level Security policies (`server/db/schema-pg.js`) or local persistent SQLite (`node:sqlite` in `data/pos.db`).
+   - **Meta WhatsApp Business Cloud API + SMS + Call Webhook**: Honest notification tracking (`not_configured` / `sent` / `delivered` / `failed`) with automatic Owner alerts (`+91 9215211025`), Customer PDF bill attachment, and manual WhatsApp share links.
 
-> **Security Tip:** Change all default passwords in **Settings → Users & Security** after first login.
+## Local Installation & Setup
 
-## Installation & Running Locally
-
-### Prerequisites
-- Node.js **v22.13+** or **v24.x** (uses Node's built-in `node:sqlite` for zero-compile local persistence)
-
-### 1. Install dependencies
 ```bash
 npm run install:all
-```
-
-### 2. Development mode (API + Vite React hot reload)
-```bash
-npm run dev
-```
-- Frontend UI: `http://localhost:5173`
-- Backend API: `http://localhost:4000`
-
-### 3. Production mode (Local Shop Server)
-```bash
 npm run build
 npm start
 ```
-Open `http://localhost:4000` on the counter PC, tablet, or phone (via local Wi-Fi IP, e.g. `http://192.168.1.10:4000`).
 
-SQLite database is persisted automatically in `data/pos.db`.
+- On first local start, initial staff credentials are generated in `data/.initial-staff-credentials.txt` (unless `INITIAL_OWNER_PASSWORD` & `INITIAL_CASHIER_PASSWORD` are set).
+- Open customer website: `http://localhost:4000/`
+- Open private staff login: `http://localhost:4000/staff-login`
+- Run tests: `npm test`
+- Start optional 80mm silent thermal print bridge: `npm run print-agent`
+- Regenerate one-time local staff setup passwords: `npm run reset-staff-setup`
 
-### 4. Run Automated Tests
-```bash
-npm test
-```
+## Production Environment Variables
 
-## Silent 80mm Thermal Printer Bridge (Optional)
+Configure these securely in Vercel / Render / VPS environment variables:
 
-To print Customer and Kitchen slips directly to LAN/USB 80mm thermal printers without browser print dialogs:
-```bash
-npm run print-agent
-```
-See `print-agent/README.md` for LAN IP (`192.168.1.50:9100`) and Windows Shared Printer (`\\localhost\Thermal80`) setup.
-
-## Deploying on Vercel
-
-This repository includes `vercel.json` and `api/index.js`:
-1. Push the repository to GitHub.
-2. Import into Vercel (Build command: `npm run build`, Output directory: `client/dist`).
-3. **Recommended for Cloud Persistence**: Create a free [Turso](https://turso.tech/) SQLite database and add `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, and `AUTH_SECRET` in Vercel Environment Variables. Without `TURSO_DATABASE_URL`, Vercel falls back to ephemeral `/tmp/hkj-pos.db`.
+| Variable | Purpose |
+| :--- | :--- |
+| `DATABASE_URL` | Managed PostgreSQL connection string (Neon / Supabase / Render Postgres) |
+| `AUTH_SECRET` | Strong random secret for JWT signing & OTP hashing |
+| `INITIAL_OWNER_PASSWORD` | Initial setup password for `MHJ_Owner_2026` (fresh DB only) |
+| `INITIAL_CASHIER_PASSWORD` | Initial setup password for `MHJ_Counter_2026` (fresh DB only) |
+| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | Live/test Razorpay payment & refund verification |
+| `META_WHATSAPP_TOKEN` / `META_WHATSAPP_PHONE_ID` / `META_WHATSAPP_VERIFY_TOKEN` | Official Meta WhatsApp Business Cloud API |
+| `SMS_PROVIDER` / `SMS_API_KEY` / `SMS_SENDER_ID` | Indian SMS OTP & alert provider (`fast2sms` / `msg91`) |
+| `OWNER_WHATSAPP` | Default `+919215211025` |

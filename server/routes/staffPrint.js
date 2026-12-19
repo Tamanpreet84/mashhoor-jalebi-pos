@@ -1,11 +1,16 @@
 import express from 'express';
 import { getDb } from '../db/index.js';
-import { DEFAULT_SETTINGS } from '../db/seed.js';
-import { requireAuth, requireRole } from '../middleware/auth.js';
+import {
+  requirePasswordChanged,
+  requireStaffAuth,
+  requireStaffRole,
+} from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
+import { getRawSettingsMap } from '../services/settingsHelper.js';
 import { buildCustomerEscPos, buildKitchenEscPos } from '../utils/escpos.js';
 
 const router = express.Router();
+router.use(requireStaffAuth, requirePasswordChanged, requireStaffRole('owner', 'cashier'));
 
 async function loadOrderAndSettings(db, orderId) {
   const order = await db.get('SELECT * FROM orders WHERE id = ?', [Number(orderId)]);
@@ -13,15 +18,12 @@ async function loadOrderAndSettings(db, orderId) {
   const items = await db.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC', [
     order.id,
   ]);
-  const rows = await db.all('SELECT key, value FROM settings');
-  const settings = { ...DEFAULT_SETTINGS, ...Object.fromEntries(rows.map((r) => [r.key, r.value])) };
+  const settings = await getRawSettingsMap(db);
   return { order: { ...order, items }, settings };
 }
 
 router.post(
   '/escpos/:orderId',
-  requireAuth,
-  requireRole('admin', 'cashier'),
   asyncHandler(async (req, res) => {
     const db = await getDb();
     const { order, settings } = await loadOrderAndSettings(db, req.params.orderId);
@@ -40,8 +42,6 @@ router.post(
 
 router.post(
   '/bridge/:orderId',
-  requireAuth,
-  requireRole('admin', 'cashier'),
   asyncHandler(async (req, res) => {
     const { slip = 'both' } = req.body || {};
     const db = await getDb();
@@ -50,6 +50,7 @@ router.post(
     const width = settings.paper_width || '80mm';
 
     const jobs = [];
+    // Print Both ALWAYS sends customer slip first, kitchen slip second!
     if (slip === 'customer' || slip === 'both') {
       jobs.push({
         role: 'customer',
@@ -89,7 +90,7 @@ router.post(
     } catch (err) {
       throw new AppError(
         502,
-        `Local print bridge unreachable at ${bridgeUrl}. Start print-agent/server.js or switch to Browser Print mode in Settings. (${err.message})`
+        `Local print bridge unreachable at ${bridgeUrl}. Start print-agent/server.js or use Browser/PDF printing. (${err.message})`
       );
     }
   })
