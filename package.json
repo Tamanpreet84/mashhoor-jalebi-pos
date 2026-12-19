@@ -1,0 +1,28 @@
+{
+  "name": "mashhoor-jalebi-pos",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Famous Haryana's Mashhoor Jalebi - Full-Stack Restaurant POS, Billing, KDS & Dual 80mm Receipt System",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "install:all": "npm install && npm --prefix client install",
+    "dev": "concurrently -k -n API,WEB -c yellow,cyan \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client install && npm --prefix client run build",
+    "start": "node server/index.js",
+    "print-agent": "node print-agent/server.js",
+    "test": "node server/tests/e2e.test.js"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15",
+    "cors": "^2.8.5",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

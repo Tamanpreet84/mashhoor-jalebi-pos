@@ -1,0 +1,17 @@
+{
+  "name": "Famous Haryana's Mashhoor Jalebi POS",
+  "short_name": "Mashhoor POS",
+  "description": "Restaurant POS, Billing, Kitchen Display & 80mm Receipt System",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FDF6E7",
+  "theme_color": "#5B0E14",
+  "icons": [
+    {
+      "src": "/images/logo.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any"
+    }
+  ]
+}
