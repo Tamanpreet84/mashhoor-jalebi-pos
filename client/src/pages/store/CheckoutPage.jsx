@@ -134,6 +134,11 @@ export default function CheckoutPage() {
       });
 
       if (!res.requiresPayment) {
+        try {
+          sessionStorage.setItem(`mhj_last_order_${res.order.id}`, JSON.stringify(res));
+        } catch {
+          // ignore
+        }
         clearCart();
         navigate(`/order-confirmation/${res.order.id}`);
         return;
@@ -160,7 +165,7 @@ export default function CheckoutPage() {
         theme: { color: '#5B0E14' },
         handler: async (response) => {
           try {
-            await customerFetch(`/api/customer/orders/${res.order.id}/verify-razorpay`, {
+            const verifyRes = await customerFetch(`/api/customer/orders/${res.order.id}/verify-razorpay`, {
               method: 'POST',
               body: JSON.stringify({
                 razorpay_order_id: response.razorpay_order_id,
@@ -168,6 +173,11 @@ export default function CheckoutPage() {
                 razorpay_signature: response.razorpay_signature,
               }),
             });
+            try {
+              sessionStorage.setItem(`mhj_last_order_${res.order.id}`, JSON.stringify(verifyRes));
+            } catch {
+              // ignore
+            }
             clearCart();
             navigate(`/order-confirmation/${res.order.id}`);
           } catch (verifyErr) {

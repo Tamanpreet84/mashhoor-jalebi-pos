@@ -169,7 +169,7 @@ const INITIAL_MENU_ITEMS = [
     sort_order: 6,
   },
   {
-    category: 'Snacks',
+    category: 'Samosa',
     name: 'Samosa',
     name_pa: 'ਸਮੋਸਾ',
     name_te: 'సమోసా',

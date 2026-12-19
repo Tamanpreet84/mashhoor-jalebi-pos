@@ -1,10 +1,12 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { getDb } from '../db/index.js';
-import { requireCustomerAuth } from '../middleware/auth.js';
+import { hashPassword, requireCustomerAuth } from '../middleware/auth.js';
 import { AppError, asyncHandler } from '../middleware/errorHandler.js';
 import {
   buildCustomerBillMessage,
+  buildOwnerNewOrderMessage,
   dispatchOrderConfirmedNotifications,
 } from '../services/notifications.js';
 import { generateCustomerReceiptPdfBuffer } from '../services/pdfReceipt.js';
@@ -19,10 +21,26 @@ import {
   addMinutesIso,
   computeDefaultPrepMinutes,
   formatOrderSeq,
+  formatWhatsAppE164,
   getShopDateParts,
   normalizeMobile,
   roundMoney,
 } from '../utils/formatters.js';
+
+function buildSlipShareLinks(order, settings) {
+  const customerText = buildCustomerBillMessage(order, settings);
+  const ownerText = buildOwnerNewOrderMessage(order, settings);
+  const custPhone = formatWhatsAppE164(order.whatsapp_number || order.customer_phone);
+  const ownerPhone = formatWhatsAppE164(settings.owner_whatsapp || '+919215211025');
+  return {
+    whatsappShareText: customerText,
+    ownerWhatsappText: ownerText,
+    customerWhatsappUrl: custPhone
+      ? `https://wa.me/${custPhone}?text=${encodeURIComponent(customerText)}`
+      : `https://wa.me/?text=${encodeURIComponent(customerText)}`,
+    ownerWhatsappUrl: `https://wa.me/${ownerPhone}?text=${encodeURIComponent(ownerText)}`,
+  };
+}
 
 const router = express.Router();
 
@@ -182,10 +200,32 @@ router.post(
       }
     }
 
-    const customerRecord = await db.get('SELECT * FROM customers WHERE id = ?', [req.customer.id]);
+    let customerRecord = await db.get('SELECT * FROM customers WHERE id = ?', [req.customer.id]);
+    if (!customerRecord && !db.persistent && req.customer.is_verified && req.customer.mobile) {
+      const now = new Date().toISOString();
+      await db.run(
+        `INSERT INTO customers (
+          full_name, mobile, whatsapp_number, email, password_hash, is_verified, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)
+        ON CONFLICT(mobile) DO NOTHING`,
+        [
+          req.customer.full_name || customer_name || 'Customer',
+          req.customer.mobile,
+          req.customer.whatsapp_number || req.customer.mobile,
+          req.customer.email || '',
+          hashPassword(crypto.randomBytes(16).toString('hex')),
+          now,
+          now,
+        ]
+      );
+      customerRecord = await db.get('SELECT * FROM customers WHERE mobile = ?', [
+        req.customer.mobile,
+      ]);
+    }
     if (!customerRecord || !customerRecord.is_verified) {
       throw new AppError(403, 'Verified customer account required.');
     }
+    const effectiveCustomerId = customerRecord.id;
 
     const cleanName = String(customer_name || customerRecord.full_name).trim();
     const cleanPhone = normalizeMobile(customer_phone || customerRecord.mobile);
@@ -285,7 +325,7 @@ router.post(
         [
           orderNumber,
           billNumber,
-          req.customer.id,
+          effectiveCustomerId,
           isoDate,
           displayDate,
           displayTime,
@@ -375,7 +415,7 @@ router.post(
     res.status(201).json({
       order: hydrated,
       requiresPayment: false,
-      whatsappShareText: buildCustomerBillMessage(hydrated, settings),
+      ...buildSlipShareLinks(hydrated, settings),
     });
   })
 );
@@ -447,7 +487,7 @@ router.post(
 
     res.json({
       order: finalOrder,
-      whatsappShareText: buildCustomerBillMessage(finalOrder, settings),
+      ...buildSlipShareLinks(finalOrder, settings),
     });
   })
 );
@@ -480,7 +520,7 @@ router.get(
     const settings = await getRawSettingsMap(db);
     res.json({
       order,
-      whatsappShareText: buildCustomerBillMessage(order, settings),
+      ...buildSlipShareLinks(order, settings),
     });
   })
 );

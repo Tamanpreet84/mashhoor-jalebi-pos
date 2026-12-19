@@ -202,7 +202,10 @@ router.post(
         scope: 'customer',
         id: customer.id,
         mobile: customer.mobile,
+        whatsapp_number: customer.whatsapp_number || customer.mobile,
+        email: customer.email || '',
         full_name: customer.full_name,
+        is_verified: true,
       });
       setCustomerCookie(res, token);
       return res.json({
@@ -247,7 +250,10 @@ router.post(
       scope: 'customer',
       id: customer.id,
       mobile: customer.mobile,
+      whatsapp_number: customer.whatsapp_number || customer.mobile,
+      email: customer.email || '',
       full_name: customer.full_name,
+      is_verified: true,
     });
     setCustomerCookie(res, token);
 
@@ -346,11 +352,34 @@ router.get(
   requireCustomerAuth,
   asyncHandler(async (req, res) => {
     const db = await getDb();
-    const customer = await db.get(
+    let customer = await db.get(
       `SELECT id, full_name, mobile, whatsapp_number, email, is_verified, is_active, created_at
        FROM customers WHERE id = ?`,
       [req.customer.id]
     );
+    if (!customer && !db.persistent && req.customer.is_verified && req.customer.mobile) {
+      const now = new Date().toISOString();
+      await db.run(
+        `INSERT INTO customers (
+          full_name, mobile, whatsapp_number, email, password_hash, is_verified, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, 1, 1, ?, ?)
+        ON CONFLICT(mobile) DO NOTHING`,
+        [
+          req.customer.full_name || 'Customer',
+          req.customer.mobile,
+          req.customer.whatsapp_number || req.customer.mobile,
+          req.customer.email || '',
+          hashPassword(crypto.randomBytes(16).toString('hex')),
+          now,
+          now,
+        ]
+      );
+      customer = await db.get(
+        `SELECT id, full_name, mobile, whatsapp_number, email, is_verified, is_active, created_at
+         FROM customers WHERE mobile = ?`,
+        [req.customer.mobile]
+      );
+    }
     if (!customer || !customer.is_active) {
       throw new AppError(401, 'Customer account not found or disabled.');
     }
