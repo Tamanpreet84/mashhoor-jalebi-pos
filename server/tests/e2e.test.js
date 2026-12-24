@@ -232,7 +232,8 @@ try {
   assert.equal(trackRes.data.order.prep_time_minutes, 20);
 
   // 6. Offline Counter Order Sync (deduplication + timestamp preservation)
-  const offlineCreatedAt = '2026-12-19T12:15:00.000Z';
+  const todayIst = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const offlineCreatedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
   const syncRes = await api(baseUrl, '/api/staff/orders/sync', {
     method: 'POST',
     token: cashierToken,
@@ -246,9 +247,9 @@ try {
           offline_ref: 'OFF-0001',
           client_request_id: 'offline-sync-uuid-1',
           created_at_override: offlineCreatedAt,
-          display_date_override: '19-12-2026',
+          display_date_override: todayIst.split('-').reverse().join('-'),
           display_time_override: '05:45 PM',
-          order_date_override: '2026-12-19',
+          order_date_override: todayIst,
         },
       ],
     },

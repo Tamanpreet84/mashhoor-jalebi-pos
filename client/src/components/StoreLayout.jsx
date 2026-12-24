@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ShoppingCart,
   UserCircle2,
@@ -10,6 +10,7 @@ import {
   UtensilsCrossed,
   Info,
   Mail,
+  Truck,
 } from 'lucide-react';
 import LanguageSwitcher from './LanguageSwitcher.jsx';
 import { useSettings } from '../context/SettingsContext.jsx';
@@ -25,6 +26,15 @@ export default function StoreLayout({ children }) {
   const { pathname, navigate } = useRouter();
   const { t } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setMobileMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileMenuOpen]);
 
   const links = [
     { path: '/', label: t.storeNav.home, icon: Home },
@@ -238,49 +248,71 @@ export default function StoreLayout({ children }) {
       </footer>
 
       {/* Mobile Bottom Store Bar */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#5B0E14] text-[#FDF6E7] border-t border-[#F59E0B]/30 pb-[env(safe-area-inset-bottom)]">
-        <div className="grid grid-cols-4">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#5B0E14]/98 backdrop-blur-md text-[#FDF6E7] border-t border-[#F59E0B]/30 pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(0,0,0,0.25)]">
+        <div className={`grid ${customer ? 'grid-cols-5' : 'grid-cols-4'}`}>
           <button
             type="button"
+            aria-current={pathname === '/' ? 'page' : undefined}
             onClick={() => go('/')}
-            className={`py-2.5 flex flex-col items-center text-[10px] font-bold cursor-pointer ${
-              pathname === '/' ? 'text-[#F59E0B]' : 'text-[#FDF6E7]/80'
+            className={`py-2.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold cursor-pointer min-h-[56px] ${
+              pathname === '/' ? 'text-[#F59E0B] bg-black/15' : 'text-[#FDF6E7]/80'
             }`}
           >
             <Home className="w-5 h-5" />
-            <span>{t.storeNav.home}</span>
+            <span className="truncate max-w-[64px]">{t.storeNav.home}</span>
           </button>
           <button
             type="button"
+            aria-current={pathname === '/menu' ? 'page' : undefined}
             onClick={() => go('/menu')}
-            className={`py-2.5 flex flex-col items-center text-[10px] font-bold cursor-pointer ${
-              pathname === '/menu' ? 'text-[#F59E0B]' : 'text-[#FDF6E7]/80'
+            className={`py-2.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold cursor-pointer min-h-[56px] ${
+              pathname === '/menu' ? 'text-[#F59E0B] bg-black/15' : 'text-[#FDF6E7]/80'
             }`}
           >
             <UtensilsCrossed className="w-5 h-5" />
-            <span>{t.storeNav.menu}</span>
+            <span className="truncate max-w-[64px]">{t.storeNav.menu}</span>
           </button>
           <button
             type="button"
+            aria-current={pathname === '/cart' ? 'page' : undefined}
             onClick={() => go('/cart')}
-            className={`py-2.5 flex flex-col items-center text-[10px] font-bold relative cursor-pointer ${
-              pathname === '/cart' ? 'text-[#F59E0B]' : 'text-[#FDF6E7]/80'
+            className={`py-2.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold relative cursor-pointer min-h-[56px] ${
+              pathname === '/cart' ? 'text-[#F59E0B] bg-black/15' : 'text-[#FDF6E7]/80'
             }`}
           >
-            <ShoppingCart className="w-5 h-5" />
-            <span>
-              {t.storeNav.cart} ({totalCount})
+            <span className="relative">
+              <ShoppingCart className="w-5 h-5" />
+              {totalCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#F59E0B] text-[#3B1E10] text-[9px] font-extrabold flex items-center justify-center">
+                  {totalCount}
+                </span>
+              )}
             </span>
+            <span className="truncate max-w-[64px]">{t.storeNav.cart}</span>
           </button>
+          {customer && (
+            <button
+              type="button"
+              aria-current={pathname.startsWith('/track') ? 'page' : undefined}
+              onClick={() => go('/track')}
+              className={`py-2.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold cursor-pointer min-h-[56px] ${
+                pathname.startsWith('/track') ? 'text-[#F59E0B] bg-black/15' : 'text-[#FDF6E7]/80'
+              }`}
+            >
+              <Truck className="w-5 h-5" />
+              <span className="truncate max-w-[64px]">{t.storeNav.trackOrder}</span>
+            </button>
+          )}
           <button
             type="button"
+            aria-current={pathname === '/account' ? 'page' : undefined}
             onClick={() => go('/account')}
-            className={`py-2.5 flex flex-col items-center text-[10px] font-bold cursor-pointer ${
-              pathname === '/account' ? 'text-[#F59E0B]' : 'text-[#FDF6E7]/80'
+            className={`py-2.5 flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold cursor-pointer min-h-[56px] ${
+              pathname === '/account' ? 'text-[#F59E0B] bg-black/15' : 'text-[#FDF6E7]/80'
             }`}
           >
             <UserCircle2 className="w-5 h-5" />
-            <span>{t.storeNav.account}</span>
+            <span className="truncate max-w-[64px]">{t.storeNav.account}</span>
           </button>
         </div>
       </nav>

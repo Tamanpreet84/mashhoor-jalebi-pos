@@ -94,11 +94,11 @@ export default function MenuPage() {
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap gap-2 pb-1">
           <button
             type="button"
             onClick={() => setSelectedCat('all')}
-            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer ${
+            className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
               selectedCat === 'all'
                 ? 'bg-[#5B0E14] text-[#FDE68A]'
                 : 'bg-[#FDF6E7] text-[#4A2511] border border-[#4A2511]/15'
@@ -111,7 +111,7 @@ export default function MenuPage() {
               key={cat.id}
               type="button"
               onClick={() => setSelectedCat(cat.id)}
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer ${
+              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold cursor-pointer whitespace-nowrap shrink-0 ${
                 Number(selectedCat) === Number(cat.id)
                   ? 'bg-[#5B0E14] text-[#FDE68A]'
                   : 'bg-[#FDF6E7] text-[#4A2511] border border-[#4A2511]/15'
@@ -204,11 +204,11 @@ export default function MenuPage() {
       )}
 
       {totalCount > 0 && (
-        <div className="sticky bottom-16 lg:bottom-4 z-20 flex justify-center">
+        <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] lg:bottom-5 z-20 flex justify-center px-2">
           <button
             type="button"
             onClick={() => navigate('/cart')}
-            className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#5B0E14] to-[#7A141C] text-[#FDE68A] shadow-2xl border border-[#F59E0B] font-extrabold text-sm flex items-center gap-3 cursor-pointer"
+            className="w-full sm:w-auto justify-center px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#5B0E14] to-[#7A141C] text-[#FDE68A] shadow-2xl border border-[#F59E0B] font-extrabold text-sm flex items-center gap-3 cursor-pointer"
           >
             <ShoppingCart className="w-5 h-5 text-[#F59E0B]" />
             <span>
