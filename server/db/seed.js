@@ -264,10 +264,12 @@ export async function initializeDatabase(db) {
     }
   }
 
-  // Strictly only two staff roles: MHJ_Owner_2026 (owner) & MHJ_Counter_2026 (cashier)
-  // Passwords come from environment variables or cryptographically generated setup secrets (never hardcoded!)
+  // Strictly only two staff roles: owner & cashier
+  // Usernames and passwords come from environment variables (passwords are never hardcoded!)
   const staffCount = await db.get('SELECT COUNT(*) as cnt FROM staff_users');
   if (!staffCount || Number(staffCount.cnt) === 0) {
+    const ownerUsername = (process.env.INITIAL_OWNER_USERNAME || 'HRMD1313').trim();
+    const cashierUsername = (process.env.INITIAL_CASHIER_USERNAME || 'HRMD7777').trim();
     const ownerPw = process.env.INITIAL_OWNER_PASSWORD || generateInitialPassword();
     const cashierPw = process.env.INITIAL_CASHIER_PASSWORD || generateInitialPassword();
     const forceFirstChange = process.env.SKIP_FIRST_LOGIN_PW_CHANGE === 'true' ? 0 : 1;
@@ -275,12 +277,12 @@ export async function initializeDatabase(db) {
     await db.run(
       `INSERT INTO staff_users (username, full_name, role, password_hash, must_change_password, is_active, created_at, updated_at)
        VALUES (?, ?, 'owner', ?, ?, 1, ?, ?)`,
-      ['MHJ_Owner_2026', 'Shop Owner / Admin', hashPassword(ownerPw), forceFirstChange, now, now]
+      [ownerUsername, 'Shop Owner / Admin', hashPassword(ownerPw), forceFirstChange, now, now]
     );
     await db.run(
       `INSERT INTO staff_users (username, full_name, role, password_hash, must_change_password, is_active, created_at, updated_at)
        VALUES (?, ?, 'cashier', ?, ?, 1, ?, ?)`,
-      ['MHJ_Counter_2026', 'Counter Cashier', hashPassword(cashierPw), forceFirstChange, now, now]
+      [cashierUsername, 'Counter Cashier', hashPassword(cashierPw), forceFirstChange, now, now]
     );
 
     if (!process.env.INITIAL_OWNER_PASSWORD && !process.env.VERCEL && !process.env.SILENT_BOOTSTRAP_LOG) {
@@ -293,8 +295,8 @@ export async function initializeDatabase(db) {
           [
             "Famous Haryana's Mashhoor Jalebi - One-Time Initial Staff Setup Credentials",
             'Change both passwords immediately upon first login at /staff-login.',
-            `Owner   Username: MHJ_Owner_2026   Initial Password: ${ownerPw}`,
-            `Cashier Username: MHJ_Counter_2026 Initial Password: ${cashierPw}`,
+            `Owner   Username: ${ownerUsername}   Initial Password: ${ownerPw}`,
+            `Cashier Username: ${cashierUsername} Initial Password: ${cashierPw}`,
             '',
           ].join('\n'),
           { mode: 0o600 }

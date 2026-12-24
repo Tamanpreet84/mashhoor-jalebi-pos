@@ -12,7 +12,7 @@ A full-stack, production-ready **Online Food Ordering Website + In-Shop Counter 
    - Zero staff login buttons or internal staff URLs appear anywhere on the public customer website.
 
 2. **Private Staff Portal (`/staff-login` & `/staff/*`)**:
-   - Hidden route for **Owner (`MHJ_Owner_2026`)** and **Cashier (`MHJ_Counter_2026`)** only (no Kitchen Staff login account).
+   - Hidden route for **Owner (`HRMD1313`)** and **Cashier (`HRMD7777`)** only (no Kitchen Staff login account).
    - **No hardcoded passwords**: Initial passwords come from `INITIAL_OWNER_PASSWORD` / `INITIAL_CASHIER_PASSWORD` env vars or are cryptographically generated locally in `data/.initial-staff-credentials.txt` (gitignored) with **mandatory password change on first login**.
    - **Owner Dashboard**: Real-time revenue, total/online/counter orders, pending/preparing/completed counts, Cash/UPI breakdown, popular items, recent orders.
    - **Offline + Online Hybrid Counter POS**: Service Worker (`client/public/sw.js`) + IndexedDB (`client/src/offline/idb.js`) keeps counter billing, receipt previews, PDF downloads, and printing working during internet outages. Shows live `ONLINE`, `OFFLINE`, `SYNCING`, and `SYNC COMPLETED` states and automatically deduplicates & preserves original timestamps when syncing.
@@ -45,8 +45,10 @@ Configure these securely in Vercel / Render / VPS environment variables:
 | :--- | :--- |
 | `DATABASE_URL` | Managed PostgreSQL connection string (Neon / Supabase / Render Postgres) |
 | `AUTH_SECRET` | Strong random secret for JWT signing & OTP hashing |
-| `INITIAL_OWNER_PASSWORD` | Initial setup password for `MHJ_Owner_2026` (fresh DB only) |
-| `INITIAL_CASHIER_PASSWORD` | Initial setup password for `MHJ_Counter_2026` (fresh DB only) |
+| `INITIAL_OWNER_USERNAME` | Initial username for Owner (default `HRMD1313`) |
+| `INITIAL_OWNER_PASSWORD` | Initial setup password for Owner (fresh DB only) |
+| `INITIAL_CASHIER_USERNAME` | Initial username for Cashier (default `HRMD7777`) |
+| `INITIAL_CASHIER_PASSWORD` | Initial setup password for Cashier (fresh DB only) |
 | `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` | Live/test Razorpay payment & refund verification |
 | `META_WHATSAPP_TOKEN` / `META_WHATSAPP_PHONE_ID` / `META_WHATSAPP_VERIFY_TOKEN` | Official Meta WhatsApp Business Cloud API |
 | `SMS_PROVIDER` / `SMS_API_KEY` / `SMS_SENDER_ID` | Indian SMS OTP & alert provider (`fast2sms` / `msg91`) |

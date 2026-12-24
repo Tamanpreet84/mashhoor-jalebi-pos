@@ -158,10 +158,10 @@ try {
   });
   assert.equal(stealAttempt.status, 404);
 
-  // 4. Staff Login (MHJ_Owner_2026 & MHJ_Counter_2026) + Forced First-Login Password Change
+  // 4. Staff Login (HRMD1313 & HRMD7777) + Forced First-Login Password Change
   const ownerLogin = await api(baseUrl, '/api/staff/auth/login', {
     method: 'POST',
-    body: { username: 'MHJ_Owner_2026', password: process.env.INITIAL_OWNER_PASSWORD },
+    body: { username: 'HRMD1313', password: process.env.INITIAL_OWNER_PASSWORD },
   });
   assert.equal(ownerLogin.status, 200);
   assert.equal(ownerLogin.data.staff.must_change_password, true);
@@ -187,7 +187,7 @@ try {
 
   const cashierLogin = await api(baseUrl, '/api/staff/auth/login', {
     method: 'POST',
-    body: { username: 'MHJ_Counter_2026', password: process.env.INITIAL_CASHIER_PASSWORD },
+    body: { username: 'HRMD7777', password: process.env.INITIAL_CASHIER_PASSWORD },
   });
   const cashierChange = await api(baseUrl, '/api/staff/auth/change-password', {
     method: 'POST',
@@ -310,5 +310,6 @@ try {
   resetDbForTests();
   console.log('ALL 20-MODULE PLATFORM E2E TESTS PASSED SUCCESSFULLY!');
 } finally {
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  try { resetDbForTests(); } catch {}
+  try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
 }
